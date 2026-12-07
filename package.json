@@ -5,13 +5,13 @@
     "build": "slidev build slides.md"
   },
   "devDependencies": {
-    "@slidev/cli": "^53.0.0",
+    "@slidev/cli": "^53.2.1",
     "@slidev/theme-seriph": "^0.25.0",
     "playwright-chromium": "^1.54.1"
   },
   "overrides": {
     "monaco-editor": {
-      "dompurify": "^3.4.12"
+      "dompurify": "^3.5.1"
     }
   }
 }
