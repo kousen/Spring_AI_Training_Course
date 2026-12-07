@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,21 +47,12 @@ public class McpClientTests {
             mcpTools = toolCallbackProvider.getToolCallbacks();
         }
 
-        // Create a chat client with the specified model and MCP tools if available
-        // Set temperature to 1.0 as required by gpt-5-nano
-        // Spring AI 2.0: ChatClient takes the options builder, not built options
-        ChatOptions.Builder chatOptions = ChatOptions.builder().temperature(1.0);
-
+        // Inherit the OpenAI defaults, including the reasoning setting for tool calls.
+        ChatClient.Builder builder = ChatClient.builder(chatModel);
         if (mcpTools != null && mcpTools.length > 0) {
-            chatClient = ChatClient.builder(chatModel)
-                    .defaultOptions(chatOptions)
-                    .defaultTools(toolCallbackProvider)
-                    .build();
-        } else {
-            chatClient = ChatClient.builder(chatModel)
-                    .defaultOptions(chatOptions)
-                    .build();
+            builder.defaultTools(toolCallbackProvider);
         }
+        chatClient = builder.build();
     }
 
     @Test

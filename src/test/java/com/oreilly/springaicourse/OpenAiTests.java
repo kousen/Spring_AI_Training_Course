@@ -14,7 +14,6 @@ import org.springframework.ai.image.Image;
 import org.springframework.ai.image.ImagePrompt;
 import org.springframework.ai.image.ImageResponse;
 import org.springframework.ai.openai.OpenAiChatModel;
-import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.OpenAiImageModel;
 import org.springframework.ai.openai.OpenAiImageOptions;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,8 +57,6 @@ class OpenAiTests {
 
     private ChatClient chatClient;
 
-    private ChatClient evaluator;
-
     @BeforeEach
     void setUp() {
         // Use builder to add default advisors
@@ -72,12 +69,6 @@ class OpenAiTests {
 
         // Default model
         chatClient = ChatClient.builder(model)
-//                .defaultAdvisors(new SimpleLoggerAdvisor())
-                .build();
-
-        // "nano" model for evaluation
-        evaluator = chatClient.mutate()
-                .defaultOptions(OpenAiChatOptions.builder().model("gpt-5-nano"))
 //                .defaultAdvisors(new SimpleLoggerAdvisor())
                 .build();
     }
@@ -94,7 +85,8 @@ class OpenAiTests {
                 where 0.0 is completely wrong and 1.0 is perfect.
                 """;
 
-        AnswerQuality answerQuality = evaluator.prompt()
+        // Reuse the configured course model; there is no separate model pin for the judge.
+        AnswerQuality answerQuality = chatClient.prompt()
                 .user(u -> u.text(evaluationPrompt)
                         .param("question", question)
                         .param("answer", answer))

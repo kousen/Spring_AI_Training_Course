@@ -41,21 +41,15 @@ This series of labs will guide you through building a Spring AI application that
    export ELEVENLABS_VOICE_ID=your_voice_id           # Optional, defaults to a public voice
    ```
 
-3. **Model Configuration Note**: This course uses `gpt-5-nano` (OpenAI) plus a local model via [Ollama](https://ollama.com): install it, pull a model, and set `OLLAMA_MODEL` if your model name differs from the default in `application.properties`. **Classroom tip:** model downloads run from single-digit to tens of gigabytes — check the tag sizes on [ollama.com/library](https://ollama.com/library) and pull the *smallest* tag of your chosen model **before** class on conference Wi-Fi; the vision and tool-calling exercises need a model that supports those capabilities (check the model's page for `vision` and `tools` tags). Notes:
-   - `gpt-5-nano` only supports `temperature=1.0` (the default value)
-   - When using `ChatClient.builder()`, explicitly set temperature if needed (in Spring AI 2.0, `defaultOptions` takes the options *builder*, not a built options object):
-     ```java
-     ChatClient chatClient = ChatClient.builder(model)
-         .defaultOptions(ChatOptions.builder().temperature(1.0))
-         .build();
-     ```
+3. **Model configuration**: The OpenAI labs use [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Spring AI's OpenAI chat client here uses Chat Completions, so leave reasoning effort at `none` for Labs 10, 14 and 16. The request leaves temperature unset. The evaluation examples inherit the same chat configuration.
+   - For the optional local-model exercises, install [Ollama](https://ollama.com), pull a model, and set `OLLAMA_MODEL` if it differs from the configured default. For the vision or tool examples, choose a tag that supports the relevant capability. Download it before class.
 
 4. Configure Spring AI in `src/main/resources/application.properties`:
    ```properties
    # OpenAI Configuration
    spring.ai.openai.api-key=${OPENAI_API_KEY}
-   spring.ai.openai.chat.model=gpt-5-nano
-   spring.ai.openai.chat.temperature=1.0
+   spring.ai.openai.chat.model=gpt-6-luna
+   spring.ai.openai.chat.reasoning-effort=none
    ```
 
 5. Check your environment and run a fast verification:
