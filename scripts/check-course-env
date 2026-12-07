@@ -59,8 +59,7 @@ else
 fi
 
 printf "\nRecommended first verification:\n"
-printf "  ./gradlew compileJava compileTestJava\n"
-printf "  ./gradlew test --tests SpringaicourseApplicationTests\n"
+printf "  ./gradlew verifyCourse (no API keys or provider calls)\n"
 
 if [ "$failures" -gt 0 ]; then
   printf "\n%d required check(s) failed.\n" "$failures"

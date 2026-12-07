@@ -154,7 +154,7 @@ Spring_AI_Training_Course/
 
 <v-clicks>
 
-- OpenAI (GPT, DALL-E)
+- OpenAI (GPT, GPT Image)
 - Anthropic (Claude)
 - Azure OpenAI
 - Google Vertex AI
@@ -209,9 +209,9 @@ Spring_AI_Training_Course/
 
 <v-clicks>
 
-- **Java 17+**
-- **Spring Boot 4.1.1**
-- **Spring AI 2.0.1**
+- **JDK 17** (Gradle toolchain)
+- **Spring Boot 4.2.0**
+- **Spring AI 2.1.0**
 - **Git**
 - **Redis** (optional, for advanced RAG)
 
@@ -234,9 +234,10 @@ ollama pull gemma4
 docker run -p 6379:6379 redis/redis-stack:latest
 
 # Clone and start
-git clone <repo-url>
+git clone https://github.com/kousen/Spring_AI_Training_Course.git
+cd Spring_AI_Training_Course
 ./scripts/check-course-env
-./gradlew compileJava compileTestJava
+./gradlew verifyCourse
 ```
 
 </div>
@@ -476,6 +477,15 @@ layout: section
 
 ---
 
+# Chat Memory: What Does the Model Actually See?
+
+- Keep the sliding-window demo: it shows why the conversation ID matters.
+- A transcript stores what happened; model context is the subset supplied for a request.
+- New in 2.1: `SessionAdvisors` builds model context from a view of an event log. Try Lab 6.3 without an API key.
+- Ask the same follow-up in two sessions. Which request contains the earlier message? Inspect the request rather than guessing from the reply.
+
+---
+
 # Lab 7: Vision Capabilities
 
 ```java {1-6|8-14|16-20}
@@ -539,10 +549,10 @@ public class ImageService {
         ImageResponse response = imageModel.call(
             new ImagePrompt(prompt,
                 OpenAiImageOptions.builder()
-                    .model("gpt-image-1")
+                    .model("gpt-image-2.6-flare")
                     .build()));
 
-        // gpt-image-1 returns base64-encoded images
+        // gpt-image-2.6-flare returns base64-encoded images
         return response.getResult()
             .getOutput()
             .getB64Json();
@@ -560,28 +570,21 @@ public class ImageService {
 
 # Lab 9: Audio Capabilities
 
-```java {1-8|10-16|18-22}
+```java {1-4|6-9}
 @Service
 public class SpeechService {
-    private final OpenAiAudioSpeechModel speechModel;
-
-    public SpeechService(OpenAiAudioSpeechModel speechModel) {
+    private final ElevenLabsTextToSpeechModel speechModel;
+    public SpeechService(ElevenLabsTextToSpeechModel speechModel) {
         this.speechModel = speechModel;
     }
-
     public byte[] generateSpeech(String text) {
-        var options = OpenAiAudioSpeechOptions.builder()
-            .voice(OpenAiAudioSpeechOptions.Voice.ALLOY)
-            .responseFormat(OpenAiAudioSpeechOptions
-                .AudioResponseFormat.MP3)
-            .speed(1.0)
-            .build();
-
-        var prompt = new TextToSpeechPrompt(text, options);
+        var prompt = new TextToSpeechPrompt(text);
         return speechModel.call(prompt).getResult().getOutput();
     }
 }
 ```
+
+Uses `ELEVENLABS_API_KEY` and an optional account-specific voice ID.
 
 <v-click>
 
@@ -865,10 +868,10 @@ graph TD
 
 <v-clicks>
 
-- **Images**: OpenAI DALL-E
+- **Images**: OpenAI GPT Image
 - **Images**: Stability AI, ZhiPu AI
-- **Speech-to-Text**: OpenAI Whisper
-- **Text-to-Speech**: OpenAI TTS
+- **Speech-to-Text**: OpenAI file transcription
+- **Text-to-Speech**: ElevenLabs
 - **Moderation**: OpenAI, Mistral
 
 </v-clicks>

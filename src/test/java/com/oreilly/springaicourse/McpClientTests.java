@@ -97,7 +97,7 @@ public class McpClientTests {
      * Context7 provides up-to-date documentation for libraries and frameworks.
      * <p>
      * To enable this test:
-     * 1. Install npx: npm install -g npx
+     * 1. Install Node.js and npm (which provides npx)
      * 2. Configure Context7 server in application-mcp.properties (enabled by default)
      */
     @Test

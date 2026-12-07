@@ -302,24 +302,15 @@ class OpenAiTests {
 
     @Test
     @EnabledIfEnvironmentVariable(named = "RUN_MULTIMODAL_TESTS", matches = "true")
-    void imageGenerator(@Autowired OpenAiImageModel imageModel) {
-        String prompt = """
-                A warrior cat rides a dragon into battle""";
-
-        System.out.println(imageModel.call(new ImagePrompt(prompt)));
-    }
-
-    @Test
-    //@EnabledIfEnvironmentVariable(named = "RUN_MULTIMODAL_TESTS", matches = "true")
     void imageGeneratorBase64(@Autowired OpenAiImageModel imageModel) throws IOException {
         String prompt = """
-                A warrior cat rides a dragon into battle""";
+                A watercolor of a cat asleep in a bookstore window""";
 
-        // Note: with gpt-image-2, the response is returned as a base64-encoded string
+        // Note: with gpt-image-2.6-flare, the response is returned as a base64-encoded string
         ImageResponse response = imageModel.call(
                 new ImagePrompt(prompt,
                         OpenAiImageOptions.builder()
-                                .model("gpt-image-2")
+                                .model("gpt-image-2.6-flare")
                                 .build())
         );
 

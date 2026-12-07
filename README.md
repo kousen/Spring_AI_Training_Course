@@ -14,12 +14,12 @@ This repository contains a complete Spring AI training course. The code on `main
 
 ### Prerequisites
 
-1. **Java 17+**
-2. **Spring Boot 4.1.1** with **Spring AI 2.0.1**
+1. **JDK 17** (the pinned Gradle toolchain; a newer JDK can run Gradle)
+2. **Spring Boot 4.2.0** with **Spring AI 2.1.0**
 3. **Environment Variables**:
    ```bash
    export OPENAI_API_KEY=your_openai_api_key
-   export ELEVENLABS_API_KEY=your_elevenlabs_api_key  # Optional, for the ElevenLabs TTS demo
+   export ELEVENLABS_API_KEY=your_elevenlabs_api_key  # Optional, for Lab 9 text-to-speech
    ```
    For the local-model exercises, install [Ollama](https://ollama.com) and pull a model (e.g. `ollama pull gemma4`) — no API key needed.
 4. **Optional: Redis** (for advanced RAG exercises):
@@ -37,18 +37,20 @@ cd Spring_AI_Training_Course
 # Check your local setup
 ./scripts/check-course-env
 
-# Fast verification before starting the labs
-./gradlew compileJava compileTestJava
-./gradlew test --tests SpringaicourseApplicationTests
+# Fast verification with no API keys or services
+./gradlew verifyCourse
 
-# Full lab test runs may call model APIs and optional services
-./gradlew test
+# Live OpenAI chat, tools, and RAG (requires OPENAI_API_KEY and may incur charges)
+./gradlew test --tests OpenAiTests --tests RAGTests
 
 # Optional MCP client lab: starts external npx-based MCP servers
 RUN_MCP_CLIENT_TESTS=true ./gradlew test --tests McpClientTests
 
-# Optional multimodal labs: vision, image generation, and audio APIs
+# Optional OpenAI multimodal: vision, image generation, and file transcription
 RUN_MULTIMODAL_TESTS=true ./gradlew test --tests OpenAiTests --tests AudioTests
+
+# Optional text-to-speech (requires ELEVENLABS_API_KEY)
+./gradlew test --tests ElevenLabsTests
 
 # Optional RAG evaluation pass: adds extra model calls for evaluator checks
 RUN_RAG_EVALUATION_TESTS=true ./gradlew test --tests RAGTests
@@ -79,7 +81,7 @@ Follow the exercises in [labs.md](labs.md) to build Spring AI applications from 
 
 For a 3-4 hour delivery, treat Labs 1-6, 10, and 12 as the core path. They cover ChatClient, advisors, structured output, prompt templates, chat memory, tools, and a complete RAG flow.
 
-Use Labs 7-9 as demos or short exercises depending on API access and time. Use Labs 13-15 as advanced/optional material: Redis requires a local service, and MCP is best taught after students are comfortable with tools.
+Use Labs 7-9 as demos or short exercises depending on API access and time. Use Labs 13–16 as optional extensions: Redis and external MCP servers need extra setup, and the agent capstone works best after tools and memory.
 
 ## Learning Approach
 
@@ -90,7 +92,7 @@ Use Labs 7-9 as demos or short exercises depending on API access and time. Use L
 
 ## Version Policy
 
-This course tracks the current Spring AI 2.0.x GA line on Spring Boot 4.x. Earlier deliveries on Spring AI 1.x are preserved as tags (`spring-ai-1.1.7`, `starter-1.1.7`) and dated `springai_*` branches.
+This course tracks the Spring AI 2.1.x on its matching Spring Boot 4.2.x line. Earlier deliveries on Spring AI 1.x are preserved as tags (`spring-ai-1.1.7`, `starter-1.1.7`) and dated `springai_*` branches.
 
 ## Key Features & Technologies
 
@@ -154,14 +156,14 @@ The application uses Spring profiles for different features:
 
 ```bash
 # Install dependencies and start the presentation
-npm install
+npm ci
 npm run dev
 
 # Export to PDF locally (optional)
 npm run export
 ```
 
-A PDF of the slides is built automatically on every push to `main` and published at the rolling [`slides-latest` release](https://github.com/kousen/Spring_AI_Training_Course/releases/latest).
+A PDF of the slides is built automatically when slide sources change on `main` and published at the rolling [`slides-latest` release](https://github.com/kousen/Spring_AI_Training_Course/releases/latest).
 
 The same push deploys the deck to GitHub Pages, so it can be read in a browser with no setup: **<https://kousen.github.io/Spring_AI_Training_Course/>** (see [`deploy-slides-pages.yml`](.github/workflows/deploy-slides-pages.yml)).
 

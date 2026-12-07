@@ -14,7 +14,7 @@ This is a **hands-on training course** for learning Spring AI through progressiv
 - **Tags**: `spring-ai-1.1.7` and `starter-1.1.7` preserve the final Spring AI 1.x state (including the old two-branch main/solutions layout)
 - **Dated branches** (`springai_aug2025`, etc.): snapshots of past class deliveries
 
-The course demonstrates integration of Large Language Models (LLMs) with Spring applications using the Spring AI library (version 2.0.0 on Spring Boot 4.1), covering:
+The course demonstrates integration of Large Language Models (LLMs) with Spring applications using the Spring AI library (version 2.1.0 on Spring Boot 4.2.0), covering:
 
 - Text generation and chat capabilities
 - Structured data extraction  
@@ -52,10 +52,10 @@ The course demonstrates integration of Large Language Models (LLMs) with Spring 
 ### Testing
 
 ```bash
-# Run all tests
-./gradlew test
+# Run provider-independent course checks
+./gradlew verifyCourse
 
-# Run specific test classes (students build these progressively from labs.md)
+# Run live lab tests explicitly; see README for credentials and opt-in flags.
 ./gradlew test --tests OpenAiTests
 RUN_OLLAMA_TESTS=true ./gradlew test --tests OllamaTests
 ./gradlew test --tests RAGTests
@@ -63,7 +63,7 @@ RUN_OLLAMA_TESTS=true ./gradlew test --tests OllamaTests
 # Run with specific profiles (for advanced RAG exercises)
 ./gradlew test --tests RAGTests -Dspring.profiles.active=rag,redis
 
-# Run MCP tests (note: may fail when run together due to profile conflicts)
+# Run local MCP server tests and opt in to the external MCP client lab
 ./gradlew test --tests McpServerTests
 RUN_MCP_CLIENT_TESTS=true ./gradlew test --tests McpClientTests
 ```
@@ -306,7 +306,7 @@ The repository includes comprehensive Slidev presentation slides (`slides.md`) f
 
 ```bash
 # Install dependencies and start presentation mode
-npm install
+npm ci
 npm run dev
 
 # Export to PDF locally (optional; CI publishes the PDF automatically)
@@ -320,7 +320,7 @@ The slides PDF is auto-built by `.github/workflows/build-slides-pdf.yml` on ever
 - **Interactive code examples**: Magic-move animations and progressive disclosure
 - **Provider overview**: Comprehensive list of 18+ supported AI providers
 - **Production patterns**: Error handling, testing, cost optimization
-- **Modern practices**: Updated with `@MockitoBean` and Spring Boot 4.1 patterns
+- **Modern practices**: Updated with `@MockitoBean` and Spring Boot 4.2 patterns
 - **Proper Slidev structure**: Images in `public/images/` for correct rendering
 
 ### Training Session Structure

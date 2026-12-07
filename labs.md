@@ -2,7 +2,7 @@
 
 This series of labs will guide you through building a Spring AI application that uses various capabilities of large language models via the Spring AI abstraction layer. By the end of these exercises, you'll have hands-on experience with text generation, structured data extraction, prompt templates, chat memory, vision capabilities, and more.
 
-> **Note:** This project uses Spring Boot 4.1.1 and Spring AI 2.0.1. The repository contains the complete working implementation of every lab; use these instructions (and the starter code in them) to build each feature yourself.
+> **Note:** This project uses Spring Boot 4.2.0 and Spring AI 2.1.0. The repository contains the complete working implementation of every lab; use these instructions (and the starter code in them) to build each feature yourself.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ This series of labs will guide you through building a Spring AI application that
 ## Setup
 
 1. Make sure you have the following prerequisites:
-   - Java 17+
+   - JDK 17 (used by the Gradle toolchain)
    - An IDE (IntelliJ IDEA, Eclipse, VS Code)
    - An OpenAI API key
    - [Ollama](https://ollama.com) installed locally (free, no API key) for the local-model exercises
@@ -37,7 +37,7 @@ This series of labs will guide you through building a Spring AI application that
 2. Set the required environment variables:
    ```bash
    export OPENAI_API_KEY=your_openai_api_key
-   export ELEVENLABS_API_KEY=your_elevenlabs_api_key  # Optional, for the ElevenLabs TTS demo
+   export ELEVENLABS_API_KEY=your_elevenlabs_api_key  # Optional, for Lab 9 text-to-speech
    export ELEVENLABS_VOICE_ID=your_voice_id           # Optional, defaults to a public voice
    ```
 
@@ -55,8 +55,7 @@ This series of labs will guide you through building a Spring AI application that
 5. Check your environment and run a fast verification:
    ```bash
    ./scripts/check-course-env
-   ./gradlew compileJava compileTestJava
-   ./gradlew test --tests SpringaicourseApplicationTests
+   ./gradlew verifyCourse  # runs without provider keys
    ```
 
 ## Recommended Teaching Path
@@ -67,7 +66,7 @@ For a 3-4 hour course, the core path is:
 2. Lab 10 for tool/function calling
 3. Lab 12 for an end-to-end RAG implementation with the in-memory vector store
 
-Use Labs 7-9 as demos or short exercises when multimodal API access is reliable. Use Labs 13-15 as advanced material: Redis requires a local service, and MCP is most effective after students are already comfortable with tools.
+Use Labs 7-9 as demos or short exercises when multimodal API access is reliable. Use Labs 13–16 as optional extensions. Redis needs a local service, MCP adds separate setup, and the agent capstone builds on tools and memory.
 
 [↑ Back to table of contents](#table-of-contents)
 
@@ -586,6 +585,23 @@ String answer = chatClient.prompt()
         .content();
 ```
 
+### 6.3 Spring AI 2.1: Keep sessions separate
+
+The earlier sliding-window example uses `MessageChatMemoryAdvisor`, deprecated in Spring AI 2.1. For new work, try the [Session API](https://docs.spring.io/spring-ai/reference/memory/session/index.html). It appends events to a log and builds the model's context from a view of that log. Compaction can change the model's view without erasing the original events.
+
+The course includes `spring-ai-session-advisor` for this optional test. Start with an in-memory repository, which loses history on restart:
+
+```java
+var sessions = DefaultSessionService.builder()
+        .sessionRepository(InMemorySessionRepository.builder().build())
+        .build();
+var client = ChatClient.builder(model)
+        .defaultAdvisors(SessionAdvisors.builder(sessions).build())
+        .build();
+```
+
+Send “My favorite color is turquoise” with `.advisors(SessionAdvisors.session("color-a"))`. Send a follow-up with the same ID, then repeat the follow-up under `color-b`. Inspect the actual outbound messages. Only the request using `color-a` should include the prior color turn. Run the no-key reference test with `./gradlew verifyCourse --tests 'OpenAiRequestTests.sessionMemoryIncludesEarlierTurnsOnlyInTheSameSession'`. In an application, associate each session with its authenticated owner instead of accepting arbitrary IDs as authorization.
+
 [↑ Back to table of contents](#table-of-contents)
 
 ## Lab 7: Vision Capabilities
@@ -650,157 +666,53 @@ to read text from an image, like a screenshot of an error message.
 
 ## Lab 8: Image Generation
 
-Create a test that generates an image. Note that you can
-autowire in the `OpenAiImageModel` bean:
-
-```java
-@Test
-void imageGenerator(@Autowired OpenAiImageModel imageModel) {
-    String prompt = """
-            A warrior cat rides a dragon into battle""";
-    
-    // Note: specify the image model explicitly for predictable results
-    var imageOptions = OpenAiImageOptions.builder()
-            .model("gpt-image-1")
-            .build();
-    
-    var imagePrompt = new ImagePrompt(prompt, imageOptions);
-    ImageResponse imageResponse = imageModel.call(imagePrompt);
-    
-    System.out.println(imageResponse);
-}
-```
-
-The response object will contain an `Image` that includes a URL
-to the generated image. You can use this URL to display the image
-in a web application or save it to a file. The image is only 
-available for a limited time, so be sure to download it
-if you want to keep it.
-
-If you use the new image model, "gpt-image-1", the 
-response is returned as a base64-encoded string. Fortunately,
-Java includes a built-in decoder that can be used to
-extract the image and save it to a file.
+Run the optional image example with `RUN_MULTIMODAL_TESTS=true ./gradlew test --tests OpenAiTests.imageGeneratorBase64`. It calls a billable API. Use the configured OpenAI account, which may need image-model access.
 
 ```java
 @Test
 void imageGeneratorBase64(@Autowired OpenAiImageModel imageModel) throws IOException {
-   String prompt = """
-           A warrior cat rides a dragon into battle""";
+    var options = OpenAiImageOptions.builder()
+            .model("gpt-image-2.6-flare")
+            .build();
+    var prompt = new ImagePrompt("A watercolor of a cat asleep in a bookstore window", options);
+    var image = imageModel.call(prompt).getResult().getOutput();
 
-   // Note: when using the "gpt-image-1" model,
-   // the response is automatically base64-encoded and you should not
-   // specify responseFormat
-   ImageResponse response = imageModel.call(
-           new ImagePrompt(prompt,
-                   OpenAiImageOptions.builder()
-                           .model("gpt-image-1")
-                           .build())
-   );
-
-   Image image = response.getResult().getOutput();
-   assertNotNull(image);
-
-   // Decode the base64 to bytes
-   byte[] imageBytes = Base64.getDecoder().decode(image.getB64Json());
-
-   // Write to build output instead of the source tree
-   Path outputPath = Path.of("build", "generated-images", "output_image.png");
-   Files.createDirectories(outputPath.getParent());
-   Files.write(outputPath, imageBytes);
-   System.out.println("Image saved as " + outputPath);
+    // GPT Image returns base64 by default. Do not request a legacy URL format.
+    byte[] bytes = Base64.getDecoder().decode(image.getB64Json());
+    Path path = Path.of("build", "generated-images", "output_image.png");
+    Files.createDirectories(path.getParent());
+    Files.write(path, bytes);
 }
 ```
 
-You can change the file name and format as needed. For DALL-E 3 model, you can still use `responseFormat` parameter with values like "url" or "b64_json".
+Check that the generated PNG opens. If the provider is unavailable, skip this optional lab rather than spending the chat and tools portion troubleshooting access.
 
 [↑ Back to table of contents](#table-of-contents)
 
 ## Lab 9: Audio Capabilities
 
-### 9.1 Text-to-Speech (TTS)
+### 9.1 Text-to-speech with ElevenLabs
 
-Create a test that generates speech from text using Spring AI's text-to-speech abstraction:
-
-```java
-@Test
-void textToSpeech(@Autowired OpenAiAudioSpeechModel speechModel) {
-    String text = "Welcome to Spring AI, a powerful framework for integrating AI into your Spring applications.";
-
-    OpenAiAudioSpeechOptions options = OpenAiAudioSpeechOptions.builder()
-            .voice(OpenAiAudioSpeechOptions.Voice.ALLOY)
-            .responseFormat(OpenAiAudioSpeechOptions.AudioResponseFormat.MP3)
-            .speed(1.0)
-            .build();
-
-    TextToSpeechPrompt prompt = new TextToSpeechPrompt(text, options);
-    TextToSpeechResponse response = speechModel.call(prompt);
-    assertNotNull(response);
-
-    // Optionally save to file for verification
-    try {
-        Path outputPath = Path.of("build", "generated-audio", "generated_audio.mp3");
-        Files.createDirectories(outputPath.getParent());
-        Files.write(outputPath, response.getResult().getOutput());
-        System.out.println("Audio file generated and saved as " + outputPath);
-    } catch (IOException e) {
-        throw new RuntimeException(e);
-    }
-}
-```
-
-### 9.2 Speech-to-Text (Transcription)
-
-First, autowire in the `src/main/resources/audio/tftjs.mp3`:
+Set `ELEVENLABS_API_KEY` and optionally `ELEVENLABS_VOICE_ID` for a voice your account can use. The examples in `ElevenLabsTests` show defaults and per-call overrides; run `./gradlew test --tests ElevenLabsTests` and look for an MP3 under `build/generated-audio/`. No ElevenLabs key? Skip this optional half.
 
 ```java
-@Value("classpath:audio/tftjs.mp3")
-private Resource sampleAudioResource;
+var prompt = new TextToSpeechPrompt("Welcome to Spring AI.");
+var response = ttsModel.call(prompt);  // injected ElevenLabsTextToSpeechModel
+byte[] mp3 = response.getResult().getOutput();
 ```
 
-Then create a test that transcribes speech to text:
+This uses Spring AI's common text-to-speech API. OpenAI’s [recommended replacement for legacy tts-1](https://developers.openai.com/api/docs/deprecations#model-deprecations) uses Realtime, not a model-name swap in the synchronous speech example.
+
+### 9.2 File transcription with OpenAI
+
+Run `RUN_MULTIMODAL_TESTS=true ./gradlew test --tests AudioTests` with an OpenAI API key. `AudioTests` uses the bundled `audio/tftjs.mp3` and the `gpt-transcribe` model. The API returns a JSON object with a `text` field; Spring AI exposes that field as a string.
 
 ```java
-@Test
-void speechToText(@Autowired OpenAiAudioTranscriptionModel transcriptionModel) {
-
-    // Optional configuration
-    OpenAiAudioTranscriptionOptions options = OpenAiAudioTranscriptionOptions.builder()
-            .language("en")
-            .prompt("Transcribe this audio file.")
-            .temperature(0.0f)
-            .responseFormat(AudioResponseFormat.TEXT)  // com.openai.models.audio.AudioResponseFormat
-            .build();
-
-    AudioTranscriptionPrompt prompt = new AudioTranscriptionPrompt(sampleAudioResource, options);
-    AudioTranscriptionResponse response = transcriptionModel.call(prompt);
-    assertNotNull(response);
-    System.out.println("Transcription: " + response.getResult().getOutput());
-}
+var prompt = new AudioTranscriptionPrompt(sampleAudioResource);
+String transcript = transcriptionModel.call(prompt).getResult().getOutput();
 ```
 
-### 9.3 Bonus: ElevenLabs Text-to-Speech
-
-Spring AI ships a starter for [ElevenLabs](https://elevenlabs.io), whose voices (including cloned ones) are considerably more natural than the basic `tts-1` output. The demo uses the *same* `TextToSpeechPrompt`/`TextToSpeechResponse` abstraction as the OpenAI test above — only the injected model changes:
-
-```java
-@Test
-void textToSpeechWithConfiguredVoice(@Autowired ElevenLabsTextToSpeechModel ttsModel) {
-    TextToSpeechPrompt prompt = new TextToSpeechPrompt("Welcome to Spring AI.");
-    TextToSpeechResponse response = ttsModel.call(prompt);
-    assertNotNull(response);
-    // response.getResult().getOutput() is the MP3 bytes
-}
-```
-
-Configuration (already in `application.properties`):
-
-```properties
-spring.ai.elevenlabs.api-key=${ELEVENLABS_API_KEY:}
-spring.ai.elevenlabs.tts.voice-id=${ELEVENLABS_VOICE_ID:21m00Tcm4TlvDq8ikWAM}
-```
-
-ElevenLabs voice IDs are **account-scoped**: a cloned voice only resolves under the API key of the account that owns it. Set `ELEVENLABS_VOICE_ID` to a voice from your own account (find IDs in the ElevenLabs voice library); the default is the public "Rachel" voice. See `ElevenLabsTests` for the complete example, including per-call options.
+Check that the transcript is non-empty and matches what you hear. Do not upload customer or private recordings for this exercise.
 
 [↑ Back to table of contents](#table-of-contents)
 
@@ -855,7 +767,7 @@ void useDateTimeTools() {
 
 ### Bonus: Tool Search at Scale
 
-Every registered tool definition is sent with every request — fine for two tools, wasteful and accuracy-degrading at thirty (or with several MCP servers connected). New in Spring AI 2.0, `ToolSearchToolCallingAdvisor` gives the model a single *search* tool instead; the model looks up just the tools relevant to each query. Add the dependency (it joined the Spring AI BOM in 2.0.1, so no explicit version — one release earlier it needed a pin, a nice example of how fast this ecosystem moves):
+Every registered tool definition is sent with every request — fine for two tools, wasteful and accuracy-degrading at thirty (or with several MCP servers connected). New in Spring AI 2.0, `ToolSearchToolCallingAdvisor` gives the model a single *search* tool instead; the model looks up just the tools relevant to each query. Add the dependency (its version is managed by the Spring AI BOM):
 
 ```kotlin
 implementation("org.springframework.ai:spring-ai-starter-tool-search-advisor")

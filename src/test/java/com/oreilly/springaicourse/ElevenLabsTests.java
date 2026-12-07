@@ -16,10 +16,9 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * ElevenLabs text-to-speech demo (Lab 9 extension).
+ * ElevenLabs text-to-speech demo (Lab 9).
  *
- * Uses the same Spring AI TextToSpeechPrompt/TextToSpeechResponse abstraction
- * as the OpenAI TTS lab -- only the injected model changes.
+ * Uses Spring AI's provider-independent TextToSpeechPrompt and TextToSpeechResponse.
  *
  * Voice IDs are scoped to an ElevenLabs account: a cloned voice only works
  * with the API key of the account that owns it. Set ELEVENLABS_VOICE_ID to a
