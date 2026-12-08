@@ -2365,26 +2365,29 @@ For a complete implementation, see: https://github.com/kousen/OsqueryMcpServer
 The term "agent" is often overloaded, but the building blocks are exactly what you've spent this course learning:
 
 - **Reasoning**: The LLM's ability to understand context and make decisions
-- **Memory**: Chat memory (Lab 6) allows agents to maintain conversation state
+- **Memory**: Session memory (Lab 6.3) makes earlier turns available in the same session
 - **Tools**: Function calling (Lab 10) lets agents take actions in the world
 - **Knowledge**: RAG (Labs 12-13) gives agents access to external information
 - **Integration**: MCP (Labs 14-15) connects agents to external systems
 
-An agent is a composition of these: an LLM that can reason about a task, remember context, retrieve information, and take actions in a loop until the goal is met. In Spring AI 2.0 that loop is a first-class piece of the framework — `ToolCallingAdvisor`, auto-registered by every `ChatClient`.
+An agent is a composition of these: an LLM that can reason about a task, remember context, retrieve information, and take actions in a loop until the goal is met. Spring AI provides that loop through `ToolCallingAdvisor`, auto-registered by `ChatClient` when tools are supplied.
 
 ### 16.1 A Minimal Agent
 
 `AgentTests` composes tools and memory into a working agent — and crucially, *the model plans the tool sequence itself*. Nothing in the prompt says "call the date tool first, then the calculator":
 
 ```java
-String conversationId = "college-fund";
-ChatClient agent = ChatClient.builder(model)
+String sessionId = "college-fund";
+var sessions = DefaultSessionService.builder()
+        .sessionRepository(InMemorySessionRepository.builder().build())
+        .build();
+ChatClient agent = chatClient.clone()
         .defaultTools(new DateTimeTools(), new CalculatorService())
-        .defaultAdvisors(MessageChatMemoryAdvisor.builder(memory).build())
+        .defaultAdvisors(SessionAdvisors.builder(sessions).build())
         .build();
 
 String plan = agent.prompt()
-        .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationId))
+        .advisors(SessionAdvisors.session(sessionId))
         .user("""
                 I'm investing $10,000 today at 5 percent annual interest,
                 compounded monthly. What will it be worth 10 years from
@@ -2394,7 +2397,9 @@ String plan = agent.prompt()
         .content();
 ```
 
-Run it and watch the model chain `getCurrentDateTime` into `calculateCompoundInterest` on its own, then answer a follow-up question ("How much of that is interest?") from conversation memory without restating the problem. That loop — reason, act, observe, repeat, remember — is the whole trick.
+Run `./gradlew test --tests AgentTests` with an OpenAI key to try the live capstone. Send the follow-up (“How much of that is interest?”) with the same session ID without restating the problem. The live model chooses the tool order, so a plausible final number does not prove that either tool ran.
+
+Run `./gradlew verifyCourse --tests 'OpenAiRequestTests.capstone*'` for the no-key check. The local server scripts a date call followed by a calculator call. Inspect the outgoing messages to see that each Spring tool actually ran, its result went back to the model, and the same-session follow-up included the previous answer. This verifies the wiring and memory, not the live model’s planning.
 
 For larger agentic workflows (routing, chaining, parallelization, orchestrator-workers, evaluator-optimizer), see the [Effective Agents](https://docs.spring.io/spring-ai/reference/api/effective-agents.html) section of the Spring AI documentation. The Lab 4 and Lab 10 bonus sections (`StructuredOutputValidationAdvisor`, `ToolSearchToolCallingAdvisor`) are the same idea applied to reliability and scale.
 
@@ -2428,4 +2433,4 @@ Congratulations! You've completed a comprehensive tour of Spring AI's capabiliti
 
 These skills provide a solid foundation for building AI-powered applications using the Spring ecosystem.
 
-Lab 16 showed that "agents" are not a separate technology — they're the composition of everything above, with the tool-calling loop Spring AI 2.0 builds into every ChatClient.
+Lab 16 showed that "agents" are not a separate technology — they're the composition of everything above, with the tool-calling loop provided by ChatClient.

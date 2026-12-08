@@ -1631,7 +1631,8 @@ layout: section
 <v-clicks>
 
 - **Tool calling** (`@Tool`) — you already learned this!
-- **Recursive Advisors** — plan-execute-iterate loops
+- **ToolCallingAdvisor** — executes tool calls and returns the results to the model
+- **SessionAdvisors** — carries earlier turns into the same session (Labs 6.3 and 16)
 - **[Effective Agents Guide](https://docs.spring.io/spring-ai/reference/api/effective-agents.html)** — patterns, not a framework
 - Spring AI provides *building blocks*, not a prescriptive agent framework
 
@@ -1648,7 +1649,7 @@ layout: section
 - **[Embabel](https://github.com/embabel/embabel-agent)** — Rod Johnson's agent framework *on top of* Spring AI
   - `@Agent`, `@Goal`, `@Action` annotations
   - Goal-Oriented Action Planning (from game AI)
-- **[spring-ai-agent-utils](https://github.com/spring-ai-community/spring-ai-agent-utils)** — Claude Code-style tools for Spring AI (works with this course's 2.0 setup)
+- **[spring-ai-agent-utils](https://github.com/spring-ai-community/spring-ai-agent-utils)** — Claude Code-style tools for Spring AI (requires Spring AI 2.x)
 - **[Spring AI Agents/Bench](https://spring.io/blog/2025/10/28/agents-and-benchmarks/)** — benchmarking & evaluation
 
 </v-clicks>
@@ -1660,7 +1661,7 @@ layout: section
 <!-- Presenter notes:
 - Students already know @Tool from Lab 10 — agents build on that
 - Embabel 1.5.0 (Aug 2026) completed the Spring AI 2.0 GA migration; 1.5.1+ works with Boot 4 directly — the old "1.x only" caveat is resolved. Demo still uses the OperaGenerator repo (see Lab 16 notes)
-- spring-ai-agent-utils requires Spring AI 2.0, which this course now uses — worth a live demo if time allows
+- spring-ai-agent-utils requires Spring AI 2.0 or newer — worth a live demo if time allows
 - Key insight: Spring AI = Servlet API, Embabel = Spring MVC (higher abstraction)
 -->
 

@@ -3,9 +3,9 @@ package com.oreilly.springaicourse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
-import org.springframework.ai.chat.memory.ChatMemory;
-import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.session.DefaultSessionService;
+import org.springframework.ai.session.InMemorySessionRepository;
+import org.springframework.ai.session.advisor.SessionAdvisors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
@@ -25,41 +25,47 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @EnabledIfEnvironmentVariable(named = "OPENAI_API_KEY", matches = ".+")
 class AgentTests {
 
-    @Autowired
-    private ChatModel model;   // primary model (OpenAI)
+    static final String PLAN_PROMPT = """
+            I'm investing $10,000 today at 5 percent annual interest,
+            compounded monthly. What will it be worth 10 years from
+            today? Use your tools for the date and the calculation,
+            and state the final amount and target date.""";
+    static final String FOLLOW_UP = "How much of that final amount is interest rather than principal?";
 
     @Autowired
-    private ChatMemory memory;
+    private ChatClient.Builder chatClient;
+
+    static ChatClient capstone(ChatClient.Builder builder) {
+        var sessions = DefaultSessionService.builder()
+                .sessionRepository(InMemorySessionRepository.builder().build())
+                .build();
+        return builder.clone()
+                .defaultTools(new DateTimeTools(), new CalculatorService())
+                .defaultAdvisors(SessionAdvisors.builder(sessions).build())
+                .build();
+    }
 
     @Test
     void multiStepPlanningWithMemory() {
-        String conversationId = "college-fund";
-        ChatClient agent = ChatClient.builder(model)
-                .defaultTools(new DateTimeTools(), new CalculatorService())
-                .defaultAdvisors(MessageChatMemoryAdvisor.builder(memory).build())
-                .build();
+        String sessionId = "college-fund";
+        ChatClient agent = capstone(chatClient);
 
-        // Step 1: a task that requires chaining tools the model chooses itself
-        // (current date -> compound interest calculation)
         String plan = agent.prompt()
-                .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationId))
-                .user("""
-                        I'm investing $10,000 today at 5 percent annual interest,
-                        compounded monthly. What will it be worth 10 years from
-                        today? Use your tools for the date and the calculation,
-                        and state the final amount and target date.""")
+                .advisors(SessionAdvisors.session(sessionId))
+                .user(PLAN_PROMPT)
                 .call()
                 .content();
         System.out.println(plan);
         assertNotNull(plan);
+        // Live answer smoke check, not proof of tool execution.
         // 10k at 5% compounded monthly for 10 years ~= $16,470
         assertTrue(plan.contains("16,4") || plan.contains("16.4") || plan.contains("164"),
                 "Expected ~$16,470 in: " + plan);
 
         // Step 2: memory makes it conversational -- no restating the problem
         String followUp = agent.prompt()
-                .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationId))
-                .user("How much of that final amount is interest rather than principal?")
+                .advisors(SessionAdvisors.session(sessionId))
+                .user(FOLLOW_UP)
                 .call()
                 .content();
         System.out.println(followUp);

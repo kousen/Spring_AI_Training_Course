@@ -1,6 +1,7 @@
 package com.oreilly.springaicourse;
 
 import com.sun.net.httpserver.HttpServer;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.ZonedDateTime;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
@@ -48,20 +50,34 @@ class OpenAiRequestTests {
                     REQUESTS.add(request);
                     var messages = request.getJSONArray("messages");
                     var last = messages.getJSONObject(messages.length() - 1);
-                    boolean awaitingTool = request.has("tools") && !last.getString("role").equals("tool");
-                    var message = awaitingTool
-                            ? """
-                              {"role":"assistant","content":null,"tool_calls":[{"id":"call_fixture","type":"function",
-                              "function":{"name":"courseCode","arguments":"{}"}}]}
-                              """
-                            : new JSONObject().put("role", "assistant")
-                                    .put("content", last.getString("role").equals("tool")
-                                            ? "The course code is SPRING." : "Hello.").toString();
+                    String userPrompt = "";
+                    for (int i = messages.length() - 1; i >= 0; i--) {
+                        var turn = messages.getJSONObject(i);
+                        if ("user".equals(turn.getString("role"))) {
+                            userPrompt = turn.getString("content");
+                            break;
+                        }
+                    }
+                    var message = switch (userPrompt) {
+                        case AgentTests.PLAN_PROMPT -> switch (last.optString("tool_call_id")) {
+                            case "call_date" -> toolCall("call_calc", "calculateCompoundInterest",
+                                    """
+                                    {"principal":10000,"annualRate":5,"years":10,"compoundingFrequency":12}
+                                    """.strip());
+                            case "call_calc" -> assistant("The final amount is $16,470.09.");
+                            default -> toolCall("call_date", "getCurrentDateTime", "{}");
+                        };
+                        case AgentTests.FOLLOW_UP -> assistant("Interest is $6,470.09.");
+                        default -> request.has("tools") && !"tool".equals(last.getString("role"))
+                                ? toolCall("call_fixture", "courseCode", "{}")
+                                : assistant("tool".equals(last.getString("role"))
+                                        ? "The course code is SPRING." : "Hello.");
+                    };
                     respond(exchange, """
                             {"id":"chatcmpl-fixture","object":"chat.completion","created":1,"model":"gpt-6-luna",
                             "choices":[{"index":0,"finish_reason":"%s","message":%s}],
                             "usage":{"prompt_tokens":8,"completion_tokens":4,"total_tokens":12}}
-                            """.formatted(awaitingTool ? "tool_calls" : "stop", message));
+                            """.formatted(message.has("tool_calls") ? "tool_calls" : "stop", message));
                 }
             });
             server.createContext("/v1/audio/transcriptions", exchange -> {
@@ -85,6 +101,17 @@ class OpenAiRequestTests {
         }
         registry.add("spring.ai.openai.base-url", () -> "http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
         registry.add("spring.ai.openai.api-key", () -> "fixture-key");
+    }
+
+    private static JSONObject assistant(String content) {
+        return new JSONObject().put("role", "assistant").put("content", content);
+    }
+
+    private static JSONObject toolCall(String id, String name, String arguments) {
+        var function = new JSONObject().put("name", name).put("arguments", arguments);
+        var call = new JSONObject().put("id", id).put("type", "function").put("function", function);
+        return new JSONObject().put("role", "assistant").put("content", JSONObject.NULL)
+                .put("tool_calls", new JSONArray().put(call));
     }
 
     private static void respond(com.sun.net.httpserver.HttpExchange exchange, String json) throws IOException {
@@ -145,6 +172,47 @@ class OpenAiRequestTests {
         client.prompt().user("What is my favorite color?")
                 .advisors(SessionAdvisors.session("color-b")).call().content();
         assertFalse(nextRequest().getJSONArray("messages").toString().contains("turquoise"));
+    }
+
+    @Test
+    void capstoneExecutesTheScriptedToolSequenceAndRemembersItsAnswer() {
+        var client = AgentTests.capstone(chatClient);
+        var session = SessionAdvisors.session("capstone-fixture");
+
+        assertEquals("The final amount is $16,470.09.", client.prompt()
+                .advisors(session).user(AgentTests.PLAN_PROMPT).call().content());
+
+        var initial = nextRequest().getJSONArray("tools").toString();
+        assertTrue(initial.contains("getCurrentDateTime"));
+        assertTrue(initial.contains("calculateCompoundInterest"));
+
+        var date = lastToolResult(nextRequest(), "call_date", "getCurrentDateTime");
+        assertDoesNotThrow(() -> ZonedDateTime.parse(new JSONArray("[" + date + "]").getString(0)));
+
+        var calculation = new JSONObject(lastToolResult(nextRequest(), "call_calc",
+                "calculateCompoundInterest"));
+        assertEquals(16470.09, calculation.getDouble("finalAmount"), 0.01);
+        assertEquals(6470.09, calculation.getDouble("totalInterest"), 0.01);
+
+        assertEquals("Interest is $6,470.09.", client.prompt().advisors(session)
+                .user(AgentTests.FOLLOW_UP).call().content());
+        var followUp = nextRequest().getJSONArray("messages");
+        assertTrue(java.util.stream.IntStream.range(0, followUp.length()).mapToObj(followUp::getJSONObject)
+                .anyMatch(turn -> "assistant".equals(turn.optString("role"))
+                        && "The final amount is $16,470.09.".equals(turn.optString("content"))));
+        assertTrue(REQUESTS.isEmpty());
+    }
+
+    private static String lastToolResult(JSONObject request, String id, String name) {
+        var messages = request.getJSONArray("messages");
+        var call = messages.getJSONObject(messages.length() - 2)
+                .getJSONArray("tool_calls").getJSONObject(0);
+        var result = messages.getJSONObject(messages.length() - 1);
+        assertEquals(id, call.getString("id"));
+        assertEquals(name, call.getJSONObject("function").getString("name"));
+        assertEquals("tool", result.getString("role"));
+        assertEquals(id, result.getString("tool_call_id"));
+        return result.getString("content");
     }
 
     @Test
