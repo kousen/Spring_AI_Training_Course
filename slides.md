@@ -922,59 +922,43 @@ graph TD
 
 ---
 
-# RAG Implementation
+# RAG Implementation (Lab 12)
 
 ````md magic-move
 ```java
-// Step 1: Document Processing
-@Service
-public class DocumentProcessor {
-    public void loadDocuments(VectorStore vectorStore) {
-        // Load PDF documents
-        PagePdfDocumentReader pdfReader = 
-            new PagePdfDocumentReader("classpath:/docs/spring-ai-reference.pdf");
-        
-        // Split into chunks
-        TextSplitter splitter = TokenTextSplitter.builder().build();
-        List<Document> documents = splitter.apply(pdfReader.get());
-        
-        // Store as vectors
-        vectorStore.add(documents);
-    }
-}
+// 1. Read a bundled course document, keeping its source name
+String filename = "spring-ai-course.md";
+var resource = new ClassPathResource("rag/" + filename);
+var document = new Document(
+    resource.getContentAsString(StandardCharsets.UTF_8),
+    Map.of("filename", filename)
+);
+vectorStore.add(TokenTextSplitter.builder().build().apply(List.of(document)));
 ```
 
 ```java
-// Step 2: RAG Service
-@Service
-public class RAGService {
-    private final ChatClient chatClient;
-    private final VectorStore vectorStore;
-    
-    public String askQuestion(String question) {
-        return chatClient.prompt()
-            .advisors(QuestionAnswerAdvisor.builder(vectorStore).build())
-            .user(question)
-            .call()
-            .content();
-    }
-}
+// 2. Retrieve relevant text before asking the model
+ChatClient client = ChatClient.builder(chatModel)
+    .defaultSystem("Use the course documents. Say if the answer is not supported.")
+    .defaultAdvisors(QuestionAnswerAdvisor.builder(vectorStore).build())
+    .build();
+
+ChatResponse response = client.prompt()
+    .user("Which Spring Boot and Spring AI versions does this course use?")
+    .call()
+    .chatResponse();
 ```
 
 ```java
-// Step 3: Testing RAG
-@Test
-void shouldAnswerFromDocuments() {
-    String answer = ragService.askQuestion(
-        "What is Spring AI ChatClient?");
-    
-    // AI uses loaded PDF content to answer!
-    assertThat(answer).contains("ChatClient", "Spring AI");
-}
+// 3. Check what was retrieved, not just what the model said
+List<Document> sources =
+    response.getMetadata().get(QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS);
+assertTrue(sources.stream().anyMatch(doc ->
+    "spring-ai-course.md".equals(doc.getMetadata().get("filename"))));
 ```
 ````
 
-**Magic**: AI answers questions using your PDF documents!
+Lab 12 starts with bundled Markdown. Web pages and PDFs are optional.
 
 ---
 

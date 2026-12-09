@@ -1,13 +1,10 @@
 package com.oreilly.springaicourse;
 
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
-import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.vectorstore.VectorStore;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Service;
@@ -16,45 +13,28 @@ import java.util.Scanner;
 
 @Service
 public class RAGService {
-    private static final String CONVERSATION_ID = "rag-service";
+    private static final String GROUNDING_POLICY = """
+            Answer using the retrieved course documents, not prior knowledge.
+            If the documents do not support an answer, say you do not have
+            enough information in the course documents to answer.
+            """;
 
     private final ChatClient chatClient;
-    private final VectorStore vectorStore;
 
-    private final ChatMemory memory;
-
-    @Autowired
-    public RAGService(
-            OpenAiChatModel chatModel,
-            VectorStore vectorStore, ChatMemory memory) {
-        this.chatClient = ChatClient.create(chatModel);
-        this.vectorStore = vectorStore;
-        this.memory = memory;
+    public RAGService(OpenAiChatModel chatModel, VectorStore vectorStore) {
+        this.chatClient = ChatClient.builder(chatModel)
+                .defaultSystem(GROUNDING_POLICY)
+                .defaultAdvisors(QuestionAnswerAdvisor.builder(vectorStore).build())
+                .build();
     }
 
     public String query(String question) {
         return queryWithResponse(question).getResult().getOutput().getText();
     }
-    
-    /**
-     * Query the RAG system and return the full ChatResponse with metadata.
-     * Useful for testing and accessing document context.
-     */
+
+    // Independent questions: test cases never inherit answers from an earlier call.
     public ChatResponse queryWithResponse(String question) {
-        // Create a QuestionAnswerAdvisor with the vectorStore
-        var questionAnswerAdvisor = QuestionAnswerAdvisor.builder(vectorStore).build();
-
-        // Good to use chat memory when doing RAG
-        var chatMemoryAdvisor = MessageChatMemoryAdvisor.builder(memory).build();
-
-        // Use the advisor to handle the RAG workflow
-        return chatClient.prompt()
-                .advisors(a -> a
-                        .advisors(questionAnswerAdvisor, chatMemoryAdvisor)
-                        .param(ChatMemory.CONVERSATION_ID, CONVERSATION_ID))
-                .user(question)
-                .call()
-                .chatResponse();
+        return chatClient.prompt().user(question).call().chatResponse();
     }
 
     public static void main(String[] args) {

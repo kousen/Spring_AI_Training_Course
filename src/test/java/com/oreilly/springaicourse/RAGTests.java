@@ -7,12 +7,15 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
 import org.springframework.ai.chat.evaluation.RelevancyEvaluator;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.document.Document;
 import org.springframework.ai.evaluation.EvaluationRequest;
 import org.springframework.ai.evaluation.EvaluationResponse;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -70,10 +73,18 @@ public class RAGTests {
         System.out.println("RAG Response about course versions:");
         System.out.println(response);
 
-        // Basic assertions
         assertNotNull(response);
-        assertFalse(response.isEmpty());
+        assertFalse(response.isBlank());
         
+        List<Document> documents =
+                chatResponse.getMetadata().get(QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS);
+        assertNotNull(documents, "The RAG advisor should report retrieved documents");
+        assertTrue(documents.stream().anyMatch(document ->
+                        "spring-ai-course.md".equals(document.getMetadata().get("filename"))),
+                "The course version question should retrieve spring-ai-course.md");
+        assertTrue(response.contains("4.2") && response.contains("2.1"),
+                "Expected the course's Boot 4.2 and Spring AI 2.1 versions: " + response);
+
         // Use Spring AI's RelevancyEvaluator to validate response quality
         evaluateRelevancy(question, chatResponse);
     }
@@ -91,9 +102,8 @@ public class RAGTests {
         System.out.println("\nRAG Response about WEF Report:");
         System.out.println(response);
 
-        // Basic assertions
         assertNotNull(response);
-        assertFalse(response.isEmpty());
+        assertFalse(response.isBlank());
         
         // Use Spring AI's RelevancyEvaluator to validate response quality
         evaluateRelevancy(question, chatResponse);
@@ -101,7 +111,7 @@ public class RAGTests {
 
     @Test
     void outOfScopeQuery() {
-        String outOfScopeQuestion = "How do I implement GraphQL in Spring?";
+        String outOfScopeQuestion = "What is the orbital period of Neptune?";
         String outOfScopeResponse = ragService.query(outOfScopeQuestion);
 
         System.out.println("\nOut of scope RAG Response:");
@@ -130,7 +140,7 @@ public class RAGTests {
 
         assertNotNull(evaluation);
         assertTrue(
-            evaluation.trim().toLowerCase().contains("true"),
+            "true".equalsIgnoreCase(evaluation.strip()),
             "AI evaluation failed - Response should indicate lack of information. " +
             "Evaluation: " + evaluation + ", Original response: " + outOfScopeResponse
         );
@@ -145,9 +155,8 @@ public class RAGTests {
         System.out.println("\nRAG Response about Rap Beef:");
         System.out.println(response);
 
-        // Basic assertions
         assertNotNull(response);
-        assertFalse(response.isEmpty());
+        assertFalse(response.isBlank());
         
         // Use Spring AI's RelevancyEvaluator to validate response quality
         evaluateRelevancy(question, chatResponse);

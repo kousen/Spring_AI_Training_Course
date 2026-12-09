@@ -7,6 +7,11 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.audio.transcription.AudioTranscriptionPrompt;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
+import org.springframework.ai.document.Document;
+import org.springframework.ai.openai.OpenAiChatModel;
+import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.image.ImagePrompt;
 import org.springframework.ai.openai.OpenAiAudioTranscriptionModel;
 import org.springframework.ai.openai.OpenAiImageModel;
@@ -26,10 +31,17 @@ import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.ZonedDateTime;
+import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class OpenAiRequestTests {
@@ -213,6 +225,53 @@ class OpenAiRequestTests {
         assertEquals("tool", result.getString("role"));
         assertEquals(id, result.getString("tool_call_id"));
         return result.getString("content");
+    }
+
+    @Test
+    void lab12LoaderChunksAllThreeLocalFixtures(@Autowired AppConfig config) throws Exception {
+        var store = mock(VectorStore.class);
+        doAnswer(invocation -> {
+            List<Document> chunks = invocation.getArgument(0);
+            var filenames = chunks.stream().map(doc -> doc.getMetadata().get("filename"))
+                    .collect(java.util.stream.Collectors.toSet());
+            assertEquals(java.util.Set.of("spring-ai-course.md", "future-of-jobs-summary.md",
+                    "kendrick-drake-summary.md"), filenames);
+            assertTrue(chunks.stream().anyMatch(doc -> doc.getText().contains("Spring Boot 4.2")));
+            return null;
+        }).when(store).add(any());
+        config.loadVectorStore(store).run(null);
+        verify(store).add(any());
+    }
+
+    @Test
+    void ragUsesRetrievedTextAndKeepsUnrelatedQuestionsIndependent(@Autowired OpenAiChatModel model) {
+        var store = mock(VectorStore.class);
+        var courseDoc = new Document("The course uses Spring Boot 4.2 and Spring AI 2.1.",
+                Map.of("filename", "spring-ai-course.md"));
+        when(store.similaritySearch(any(SearchRequest.class))).thenAnswer(invocation -> {
+            SearchRequest request = invocation.getArgument(0);
+            return request.getQuery().contains("course versions") ? List.of(courseDoc) : List.of();
+        });
+        var rag = new RAGService(model, store);
+
+        var answerable = rag.queryWithResponse("What are the course versions?");
+        var answerableMessages = nextRequest().getJSONArray("messages").toString();
+        assertTrue(answerableMessages.contains(courseDoc.getText()));
+        assertEquals(List.of(courseDoc),
+                answerable.getMetadata().get(QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS));
+
+        var unrelated = rag.queryWithResponse("What is the orbital period of Neptune?");
+        var messages = nextRequest().getJSONArray("messages");
+        var system = messages.getJSONObject(0);
+        assertEquals("system", system.getString("role"));
+        assertTrue(system.getString("content").replaceAll("\\s+", " ")
+                .contains("do not have enough information"));
+        var unrelatedMessages = messages.toString();
+        assertFalse(unrelatedMessages.contains(courseDoc.getText()));
+        assertFalse(unrelatedMessages.contains("course versions"));
+        assertEquals(List.of(),
+                unrelated.getMetadata().get(QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS));
+        assertTrue(REQUESTS.isEmpty());
     }
 
     @Test

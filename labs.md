@@ -891,129 +891,142 @@ dependencies {
 
 ### 12.2 Setting up the Configuration
 
-Create a configuration class that will manage the vector store and document loading:
+Start with the three Markdown files already under `src/main/resources/rag/`. Using the same files as the reference implementation makes the class exercise repeatable. The documents are local; the live lab still calls OpenAI to embed them and generate answers.
+
+This Lab 12 configuration uses the in-memory store. If you are editing the course checkout, replace the existing `AppConfig`, rather than registering a second configuration. Restore the reference configuration for the optional Redis exercise in Lab 13.
 
 ```java
-@Configuration
+package com.oreilly.springaicourse;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.ai.document.Document;
+import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.transformer.splitter.TokenTextSplitter;
+import org.springframework.ai.vectorstore.SimpleVectorStore;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.io.ClassPathResource;
+
+@Configuration(proxyBeanMethods = false)
 public class AppConfig {
-    // URLs for our knowledge base
-    private static final String SPRING_URL = "https://en.wikipedia.org/wiki/Spring_Framework";
-    private static final String SPRING_BOOT_URL = "https://en.wikipedia.org/wiki/Spring_Boot";
-
-    // Use the default token-based text splitter
-    private final TextSplitter splitter = TokenTextSplitter.builder().build();
-
     @Bean
-    @Profile("rag") // Only activate when the 'rag' profile is enabled
+    @Profile("rag")
     ApplicationRunner loadVectorStore(VectorStore vectorStore) {
-        return args -> List.of(SPRING_URL, SPRING_BOOT_URL).forEach(url -> {
-            // Fetch HTML content using Spring AI's JsoupDocumentReader
-            List<Document> documents = new JsoupDocumentReader(url).get();
-            System.out.println("Fetched " + documents.size() + " documents from " + url);
-
-            // Split the documents into chunks for better retrieval
-            List<Document> chunks = splitter.apply(documents);
-
-            // Add the chunks to the vector store
-            vectorStore.add(chunks);
-        });
+        return args -> {
+            var documents = new ArrayList<Document>();
+            for (String filename : List.of("spring-ai-course.md", "future-of-jobs-summary.md",
+                    "kendrick-drake-summary.md")) {
+                var resource = new ClassPathResource("rag/" + filename);
+                var content = resource.getContentAsString(StandardCharsets.UTF_8);
+                documents.add(new Document(content, Map.of("filename", filename)));
+            }
+            var splitter = TokenTextSplitter.builder().build();
+            vectorStore.add(splitter.apply(documents));
+        };
     }
 
     @Bean
-    VectorStore vectorStore(EmbeddingModel embeddingModel) {
+    @Profile("!redis")
+    VectorStore simpleVectorStore(EmbeddingModel embeddingModel) {
         return SimpleVectorStore.builder(embeddingModel).build();
     }
 }
 ```
 
-Make sure your application.properties file is configured properly:
-
-```properties
-# Use the smaller embedding model for better performance
-spring.ai.openai.embedding.model=text-embedding-3-small
-
-# Reduce logging levels for cleaner output
-logging.level.org.springframework.ai=info
-logging.level.org.springframework.ai.chat.client.advisor=info
-```
+Keep `spring.ai.openai.embedding.model=text-embedding-3-small` in `application.properties`. The loader runs only under the `rag` profile so ordinary application runs do not embed the documents.
 
 ### 12.3 Creating the RAG Service
 
-Create a service class that handles queries against your knowledge base:
+Register the `QuestionAnswerAdvisor`, then use a system instruction to say what to do when the documents do not support an answer. Keep the questions independent in this lab; add explicit session memory only if you want a separate conversational variant. This is the service portion of the reference class; keep its optional `main` method and imports if you want to run its CLI.
 
 ```java
+package com.oreilly.springaicourse;
+
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.openai.OpenAiChatModel;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.stereotype.Service;
+
 @Service
 public class RAGService {
-    private final ChatClient chatClient;
-    private final VectorStore vectorStore;
+    private static final String GROUNDING_POLICY = """
+            Answer using the retrieved course documents, not prior knowledge.
+            If the documents do not support an answer, say you do not have
+            enough information in the course documents to answer.
+            """;
 
-    @Autowired
-    public RAGService(
-            OpenAiChatModel chatModel,
-            VectorStore vectorStore) {
-        this.chatClient = ChatClient.create(chatModel);
-        this.vectorStore = vectorStore;
+    private final ChatClient chatClient;
+
+    public RAGService(OpenAiChatModel chatModel, VectorStore vectorStore) {
+        this.chatClient = ChatClient.builder(chatModel)
+                .defaultSystem(GROUNDING_POLICY)
+                .defaultAdvisors(QuestionAnswerAdvisor.builder(vectorStore).build())
+                .build();
     }
 
     public String query(String question) {
-        // Create a QuestionAnswerAdvisor with the vectorStore
-        QuestionAnswerAdvisor advisor = QuestionAnswerAdvisor.builder(vectorStore).build();
+        return queryWithResponse(question).getResult().getOutput().getText();
+    }
 
-        // Use the advisor to handle the RAG workflow
-        return chatClient.prompt()
-                .advisors(advisor)
-                .system(instructionPrompt)
-                .user(question)
-                .call()
-                .content();
+    // Independent questions: test cases never inherit answers from an earlier call.
+    public ChatResponse queryWithResponse(String question) {
+        return chatClient.prompt().user(question).call().chatResponse();
     }
 }
 ```
 
 ### 12.4 Testing the RAG System
 
-Create an integration test to verify your RAG system works correctly:
+Create `RAGTests.java` under `src/test/java/com/oreilly/springaicourse/` (or replace the existing reference there while doing the exercise).
 
 ```java
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("rag") // Enable the RAG profile for this test
-public class RAGTests {
+package com.oreilly.springaicourse;
 
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
+import org.springframework.ai.document.Document;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@ActiveProfiles("rag")
+@EnabledIfEnvironmentVariable(named = "OPENAI_API_KEY", matches = ".+")
+class RAGTests {
     @Autowired
-    private RAGService ragService;
+    private RAGService rag;
 
     @Test
-    void retrievalAugmentedGeneration() {
-        // Query about Spring (should return relevant info)
-        String question = "What is the Spring Framework and what are its key features?";
-        String response = ragService.query(question);
-
-        System.out.println("RAG Response about Spring:");
-        System.out.println(response);
-
-        // Assertions for Spring Framework query
-        assertNotNull(response);
-        assertFalse(response.isEmpty());
-    }
-
-    @Test
-    void outOfScopeQuery() {
-        // Query about something not in our knowledge base
-        String outOfScopeQuestion = "How do I implement GraphQL in Spring?";
-        String outOfScopeResponse = ragService.query(outOfScopeQuestion);
-
-        System.out.println("\nOut of scope RAG Response:");
-        System.out.println(outOfScopeResponse);
-
-        // Assertions for out-of-scope query
-        assertNotNull(outOfScopeResponse);
-        assertTrue(outOfScopeResponse.contains("don't have enough information") ||
-                outOfScopeResponse.contains("not enough information") ||
-                outOfScopeResponse.contains("cannot provide information"),
-                "Should indicate lack of information for out-of-scope questions");
+    void retrievesTheCourseVersionNotes() {
+        var response = rag.queryWithResponse("Which Spring Boot and Spring AI versions does this course use?");
+        List<Document> documents = response.getMetadata().get(QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS);
+        assertNotNull(documents);
+        assertTrue(documents.stream().anyMatch(doc ->
+                "spring-ai-course.md".equals(doc.getMetadata().get("filename"))));
+        var text = response.getResult().getOutput().getText();
+        assertNotNull(text);
+        assertTrue(text.contains("4.2") && text.contains("2.1"), text);
     }
 }
 ```
+
+With a key, run `./gradlew test --tests RAGTests`. Then ask an unrelated question such as “What is the orbital period of Neptune?” and check that the answer recognizes that the course material does not support it. Vector search may still return nearby documents; a retrieval hit does not prove an answer is grounded. Avoid asserting a particular refusal phrase.
+
+Without a key, run `./gradlew verifyCourse --tests 'OpenAiRequestTests.ragUses*'`. The reference request fixture verifies the retrieved text and filename, the fallback instruction, and isolation between the two questions. The separate `OpenAiRequestTests.lab12Loader*` check captures the chunks created from all three bundled files. It does not measure live search quality or judge the model's answer.
 
 ### 12.5 Running with the RAG Profile
 
@@ -1047,210 +1060,17 @@ Each of these options has different setup requirements and performance character
 
 For this lab, we're using the SimpleVectorStore for ease of setup, but in production environments, a persistent vector store would typically be preferred.
 
-### 12.7 Testing RAG Response Quality with RelevancyEvaluator
+### 12.7 Optional: Evaluating Answer Relevance
 
-Spring AI provides a unique feature called `RelevancyEvaluator` that uses AI to evaluate the quality and relevance of RAG responses. This is particularly valuable for validating that your RAG system is working correctly and producing contextually appropriate responses.
-
-#### 12.7.1 Enhance RAGService for Testing
-
-First, modify your RAGService to provide access to the full ChatResponse object for testing:
-
-```java
-@Service
-public class RAGService {
-    private final ChatClient chatClient;
-    private final VectorStore vectorStore;
-    private final ChatMemory memory;
-
-    @Autowired
-    public RAGService(
-            OpenAiChatModel chatModel,
-            VectorStore vectorStore, ChatMemory memory) {
-        this.chatClient = ChatClient.create(chatModel);
-        this.vectorStore = vectorStore;
-        this.memory = memory;
-    }
-
-    public String query(String question) {
-        return queryWithResponse(question).getResult().getOutput().getText();
-    }
-    
-    /**
-     * Query the RAG system and return the full ChatResponse with metadata.
-     * Useful for testing and accessing document context.
-     */
-    public ChatResponse queryWithResponse(String question) {
-        // Create a QuestionAnswerAdvisor with the vectorStore
-        var questionAnswerAdvisor = QuestionAnswerAdvisor.builder(vectorStore).build();
-
-        // Good to use chat memory when doing RAG
-        var chatMemoryAdvisor = MessageChatMemoryAdvisor.builder(memory).build();
-        String conversationId = "rag-service";
-
-        // Use the advisor to handle the RAG workflow
-        return chatClient.prompt()
-                .advisors(a -> a
-                        .advisors(questionAnswerAdvisor, chatMemoryAdvisor)
-                        .param(ChatMemory.CONVERSATION_ID, conversationId))
-                .user(question)
-                .call()
-                .chatResponse();
-    }
-}
-```
-
-#### 12.7.2 Update RAG Tests with RelevancyEvaluator
-
-Enhance your RAG tests to use Spring AI's semantic evaluation capabilities:
-
-The evaluator makes additional model calls. Keep it as an explicit quality pass:
+Use the completed reference `RAGTests` to try Spring AI's `RelevancyEvaluator` with the question, retrieved documents and answer from `queryWithResponse`:
 
 ```bash
 RUN_RAG_EVALUATION_TESTS=true ./gradlew test --tests RAGTests
 ```
 
-```java
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("rag")
-public class RAGTests {
-    private static final boolean RUN_RAG_EVALUATION =
-            Boolean.parseBoolean(System.getenv().getOrDefault("RUN_RAG_EVALUATION_TESTS", "false"));
+This requires an OpenAI key and makes extra model calls. Without the flag, the reference runs its live smoke checks but skips the semantic judge. Relevance and factual support are different: a response can be relevant while adding claims the retrieved documents do not support. Here the same model answers and judges, so treat the judge as an extra signal, not independent evidence. The separate out-of-scope check accepts only an exact affirmative verdict from its judge, not an explanation that happens to contain the word “true.”
 
-    @Autowired
-    private RAGService ragService;
-    
-    @Autowired
-    private OpenAiChatModel openAiModel;
-    
-    private ChatClient evaluatorClient;
-    private RelevancyEvaluator relevancyEvaluator;
-    
-    @BeforeEach
-    void setUp() {
-        if (RUN_RAG_EVALUATION) {
-            evaluatorClient = ChatClient.create(openAiModel);
-            relevancyEvaluator = new RelevancyEvaluator(ChatClient.builder(openAiModel));
-        }
-    }
-    
-    /**
-     * Helper method to evaluate if a response is relevant using Spring AI's RelevancyEvaluator
-     */
-    private void evaluateRelevancy(String question, ChatResponse chatResponse) {
-        if (!RUN_RAG_EVALUATION) {
-            return;
-        }
-
-        EvaluationRequest evaluationRequest = new EvaluationRequest(
-            question,
-            chatResponse.getMetadata().get(QuestionAnswerAdvisor.RETRIEVED_DOCUMENTS),
-            chatResponse.getResult().getOutput().getText()
-        );
-        
-        EvaluationResponse evaluationResponse = relevancyEvaluator.evaluate(evaluationRequest);
-        assertTrue(evaluationResponse.isPass(), 
-            "Response should be relevant to the question. Evaluation details: " + evaluationResponse);
-    }
-
-    @Test
-    void ragFromCourseVersionInfo() {
-        String question = "Which Spring Boot and Spring AI versions does this course use, and why?";
-        ChatResponse chatResponse = ragService.queryWithResponse(question);
-        String response = chatResponse.getResult().getOutput().getText();
-
-        System.out.println("RAG Response about course versions:");
-        System.out.println(response);
-
-        // Basic assertions
-        assertNotNull(response);
-        assertFalse(response.isEmpty());
-        
-        // Use Spring AI's RelevancyEvaluator to validate response quality
-        evaluateRelevancy(question, chatResponse);
-    }
-
-    @Test
-    void ragFromFutureOfJobsInfo() {
-        // Query about the World Economic Forum report
-        String question = """
-                What are the most transformative technology trends expected to
-                reshape global labor markets by 2030, and how does AI rank among them?
-                """;
-        ChatResponse chatResponse = ragService.queryWithResponse(question);
-        String response = chatResponse.getResult().getOutput().getText();
-
-        System.out.println("\nRAG Response about WEF Report:");
-        System.out.println(response);
-
-        // Basic assertions
-        assertNotNull(response);
-        assertFalse(response.isEmpty());
-        
-        // Use Spring AI's RelevancyEvaluator to validate response quality
-        evaluateRelevancy(question, chatResponse);
-    }
-
-    @Test
-    void outOfScopeQuery() {
-        String outOfScopeQuestion = "How do I implement GraphQL in Spring?";
-        String outOfScopeResponse = ragService.query(outOfScopeQuestion);
-
-        System.out.println("\nOut of scope RAG Response:");
-        System.out.println(outOfScopeResponse);
-
-        assertNotNull(outOfScopeResponse);
-        
-        // Use AI to evaluate if the response properly indicates lack of knowledge
-        String evaluationPrompt = String.format("""
-            Does the following response properly indicate that the system doesn't have enough 
-            information to answer the question, or that the question is outside its knowledge base?
-            
-            Response to evaluate: "%s"
-            
-            Answer with only "true" or "false".
-            """, outOfScopeResponse.replace("\"", "\\\""));
-            
-        String evaluation = evaluatorClient.prompt(evaluationPrompt).call().content();
-        
-        assertTrue(
-            evaluation.trim().toLowerCase().contains("true"),
-            "AI evaluation failed - Response should indicate lack of information. " +
-            "Evaluation: " + evaluation + ", Original response: " + outOfScopeResponse
-        );
-    }
-}
-```
-
-Add the required imports to your test class:
-
-```java
-import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
-import org.springframework.ai.chat.evaluation.RelevancyEvaluator;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.evaluation.EvaluationRequest;
-import org.springframework.ai.evaluation.EvaluationResponse;
-```
-
-#### 12.7.3 Benefits of Using RelevancyEvaluator
-
-1. **Semantic Evaluation**: Goes beyond simple null/empty checks to validate actual response quality
-2. **Automated Quality Assurance**: Uses AI to evaluate AI responses, providing consistent evaluation criteria
-3. **Spring AI Specific**: Demonstrates a unique feature that differentiates Spring AI from other frameworks
-4. **Educational Value**: Shows students how to build robust, testable AI applications
-5. **Production Ready**: Provides a pattern for validating RAG systems in production environments
-
-The RelevancyEvaluator uses the original question, the retrieved document context, and the generated response to determine if the AI's answer is actually relevant and helpful. This is much more robust than string matching and provides a scalable way to validate RAG system performance.
-
-### Key Benefits of This Implementation
-
-1. **Automated Document Processing**: Uses Spring AI's document readers to handle HTML parsing automatically.
-2. **Efficient Chunking**: TokenTextSplitter breaks documents into appropriate chunks for vector embedding.
-3. **Proper Separation of Concerns**: Configuration, service, and data loading are properly separated.
-4. **Profile-Based Activation**: The RAG system only loads when the profile is active.
-5. **Spring AI's Built-in RAG Support**: QuestionAnswerAdvisor handles the complex RAG workflow for you.
-6. **Quality Validation**: RelevancyEvaluator provides semantic validation of response quality.
-
-The RAG system you've built can be extended with additional knowledge sources by adding more URLs or document readers to the configuration.
+**Optional web ingestion:** Once the local exercise works, try `JsoupDocumentReader` for a page you are allowed to fetch. Label it with source metadata, append it to the documents before splitting, and ask a question specific to that page. Network access and page contents can change; do not substitute a web page for the named course fixture in the core test.
 
 ### 12.8 Incorporating PDF Documents into RAG
 
@@ -1273,8 +1093,11 @@ of resources and looping through them.
 ```java
 @Configuration
 public class AppConfig {
-    // Existing URLs and configuration...
+    // Keep the local fixture configuration from Lab 12.2.
 
+    // Import org.springframework.beans.factory.annotation.Value,
+    // org.springframework.core.io.Resource, and
+    // org.springframework.ai.reader.pdf.PagePdfDocumentReader.
     // Reference the PDF file from resources
     @Value("classpath:/pdfs/your_document.pdf")
     private Resource pdfDocument;
@@ -1283,10 +1106,8 @@ public class AppConfig {
     @Profile("rag")
     ApplicationRunner loadVectorStore(VectorStore vectorStore) {
         return args -> {
-            // Process URLs (already implemented)
-            List.of(SPRING_URL /*, other URLs */).forEach(url -> {
-                // Existing URL processing code...
-            });
+            // Keep the Lab 12.2 loading code here, then add the PDF.
+            var splitter = TokenTextSplitter.builder().build();
 
             // Add PDF to the vector store
             try {
@@ -1363,7 +1184,7 @@ docker run -p 6379:6379 redis/redis-stack:latest
 
 This command starts Redis Stack, which includes Redis and the necessary vector search capabilities.
 
-Redis is intentionally optional for this course. Lab 12 and the starter `RAGTests` use the in-memory vector store by default; add the `redis` profile only when teaching this lab.
+Redis is intentionally optional for this course. Restore the reference `AppConfig` and `RAGTests`, and use a fresh, disposable Redis instance for the exercise. Do not clear a shared store. The demo’s search-based skip only shows that the index has a hit, not that it holds the current course corpus.
 
 ### 13.2 Update Configuration
 
